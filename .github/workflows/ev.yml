@@ -24,7 +24,7 @@ jobs:
       - name: Check
         run: |
           kubectl get pods,svc -o wide
-          kubectl port-forward svc/opencti-ci 8080:80 >/dev/null 2>&1 &
+          kubectl port-forward svc/opencti-ci-server 8080:80 >/dev/null 2>&1 &
           sleep 5
           python3 ev/check.py
           SVC=$(kubectl get svc opencti-ci-redis -o jsonpath='{.spec.clusterIP}')
