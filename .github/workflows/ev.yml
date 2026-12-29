@@ -1,0 +1,38 @@
+name: ev
+on: {push: {branches: ["ev-*"]}}
+permissions: {contents: read}
+jobs:
+  install:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    strategy: {fail-fast: false, matrix: {store: [dragonfly, kividb]}}
+    steps:
+      - uses: actions/checkout@v4
+      - uses: azure/setup-helm@v4
+      - uses: helm/kind-action@v1
+      - name: Install
+        run: |
+          helm repo add opensearch https://opensearch-project.github.io/helm-charts/
+          helm repo add elastic https://helm.elastic.co
+          helm repo add rustfs https://charts.rustfs.com
+          helm dependency build charts/opencti
+          kubectl create ns opencti-ci; kubectl label ns opencti-ci name=opencti-ci
+          kubectl config set-context --current --namespace=opencti-ci
+          X=""
+          if [ "${{ matrix.store }}" = kividb ]; then kubectl apply -f ev/kividb.yaml; X="--set redis.enabled=false"; fi
+          helm install opencti-ci charts/opencti -n opencti-ci -f charts/opencti/ci/ci-standalone-values.yaml $X --wait --timeout 1500s
+      - name: Check
+        run: |
+          kubectl get pods,svc -o wide
+          kubectl port-forward svc/opencti-ci 8080:80 >/dev/null 2>&1 &
+          sleep 5
+          python3 ev/check.py
+          SVC=$(kubectl get svc opencti-ci-redis -o jsonpath='{.spec.clusterIP}')
+          kubectl run cli --rm -i --restart=Never --image=redis:8-alpine -- sh -c "redis-cli -h $SVC dbsize; redis-cli -h $SVC xlen stream.opencti; redis-cli -h $SVC info server | grep -i version"
+      - name: State and logs
+        if: always()
+        run: |
+          kubectl get pods -o wide || true
+          kubectl get events --sort-by=.lastTimestamp | tail -40 || true
+          kubectl logs deploy/opencti-ci-redis --tail=60 || kubectl logs opencti-ci-redis-0 --tail=60 || true
+          for d in $(kubectl get deploy -o name); do echo "== $d"; kubectl logs $d --tail=40 || true; done

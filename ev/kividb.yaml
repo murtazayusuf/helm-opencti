@@ -1,0 +1,24 @@
+apiVersion: apps/v1
+kind: Deployment
+metadata: {name: opencti-ci-redis}
+spec:
+  replicas: 1
+  strategy: {type: Recreate}
+  selector: {matchLabels: {app: kividb}}
+  template:
+    metadata: {labels: {app: kividb}}
+    spec:
+      containers:
+        - name: kividb
+          image: kividb/kividb:v1.3.1-full
+          args: ["--protected-mode", "no", "--threads", "1", "--maxmemory", "256mb"]
+          ports: [{containerPort: 6380}]
+          readinessProbe: {tcpSocket: {port: 6380}}
+          resources: {requests: {memory: 256Mi, cpu: 50m}, limits: {memory: 384Mi}}
+---
+apiVersion: v1
+kind: Service
+metadata: {name: opencti-ci-redis}
+spec:
+  selector: {app: kividb}
+  ports: [{port: 6379, targetPort: 6380}]
